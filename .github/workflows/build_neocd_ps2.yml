@@ -75,25 +75,22 @@ jobs:
           EOF
           python3 /tmp/patch_neocd.py
 
-      - name: Compiler NeoCD-PS2 avec compilateurs PS2DEV modernes
+      - name: Compiler NeoCD-PS2 (EE uniquement avec static IRX)
         working-directory: neocd/src
         run: |
-          export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PATH"
-          IOP_GCC=$(find "$PS2DEV" -name '*irx*gcc' -o -name 'iop-gcc' | head -1)
-          IOP_PREF=$(echo "$IOP_GCC" | sed -E 's#.*/([^/]+)gcc$#\1#')
-          echo "Compilateur IOP detecte : $IOP_GCC (prefixe: $IOP_PREF)"
+          # Ne pas toucher aux IRX deja precompiles dans static/
+          sed -i 's/make -C cdrom\/iop/# make -C cdrom\/iop/g' Makefile
+          # Utiliser les noms modernes du compilateur PS2 EE
+          sed -i 's/ee-gcc/mips64r5900el-ps2-elf-gcc/g; s/ee-g++/mips64r5900el-ps2-elf-g++/g; s/ee-as/mips64r5900el-ps2-elf-as/g; s/ee-ld/mips64r5900el-ps2-elf-ld/g; s/ee-ar/mips64r5900el-ps2-elf-ar/g; s/ee-strip/mips64r5900el-ps2-elf-strip/g' Rules.make Rules.release Makefile || true
 
-          # Nettoyer les anciennes definitions dans Rules.make qui ecrasent PS2SDK moderne
-          sed -i 's/iop-gcc/mipsel-ps2-irx-gcc/g; s/iop-as/mipsel-ps2-irx-as/g; s/iop-ld/mipsel-ps2-irx-ld/g; s/iop-ar/mipsel-ps2-irx-ar/g; s/iop-strip/mipsel-ps2-irx-strip/g' Rules.make Rules.release Makefile cdrom/iop/Makefile || true
-
-          make clean || true
           make \
-            IOP_PREFIX="$IOP_PREF" \
-            IOP_CC="${IOP_PREF}gcc" \
-            IOP_AS="${IOP_PREF}as" \
-            IOP_LD="${IOP_PREF}ld" \
-            IOP_AR="${IOP_PREF}ar" \
-            IOP_STRIP="${IOP_PREF}strip"
+            EE_PREFIX=mips64r5900el-ps2-elf- \
+            EE_CC=mips64r5900el-ps2-elf-gcc \
+            EE_CXX=mips64r5900el-ps2-elf-g++ \
+            EE_AS=mips64r5900el-ps2-elf-as \
+            EE_LD=mips64r5900el-ps2-elf-ld \
+            EE_AR=mips64r5900el-ps2-elf-ar \
+            EE_STRIP=mips64r5900el-ps2-elf-strip
 
       - name: Recuperer le fichier ELF
         uses: actions/upload-artifact@v4
