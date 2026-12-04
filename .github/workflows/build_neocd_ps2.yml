@@ -23,25 +23,71 @@ jobs:
           repository: obiot/NeoCD-PS2
           path: neocd
 
-      - name: Lister les fichiers sources, images et Makefile
+      - name: Remplacer splash.h par le logo NABIL GAMES et activer Auto-Boot
         run: |
-          echo "=== FICHIERS NEOCD-PS2 ==="
-          find neocd -maxdepth 4 -type f
-          echo "=== MAKEFILE ==="
-          cat neocd/Makefile || true
-          echo "=== RECHERCHE ECRAN INSERT / LOGO ==="
-          grep -rn -C 10 -iE "insert|logo|splash|bmp|png|raw" neocd/ || true
+          cat > /tmp/patch_neocd.py <<'EOF'
+          import glob, os
+          from PIL import Image
 
-      - name: Compiler NeoCD-PS2
-        working-directory: neocd
+          # 1. Trouver l'image logo dans user_repo
+          imgs = [f for f in glob.glob("user_repo/*") if f.lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))]
+          assert imgs, "Aucune image logo trouvee a la racine du depot !"
+          img_path = imgs[0]
+          print("Image trouvee :", img_path)
+
+          # 2. Convertir en 256x256 RGBA PS2 GS (alpha max 0x80, format 0xAABBGGRR)
+          im = Image.open(img_path).convert("RGBA").resize((256, 256), Image.LANCZOS)
+          pixels = list(im.getdata())
+
+          with open("neocd/src/gui/resources/splash.h", "w") as f:
+              f.write('#include "defines.h"\n\n')
+              f.write('uint32 splash_w = 256;\n')
+              f.write('uint32 splash_h = 256;\n\n')
+              f.write('uint32 __attribute__((aligned(16))) splash[] = {\n')
+              for r, g, b, a in pixels:
+                  ps2_a = (a * 0x80) // 255
+                  val = (ps2_a << 24) | (b << 16) | (g << 8) | r
+                  f.write(f'\t0x{val:08x},\n')
+              f.write('};\n')
+          print("SUCCES: splash.h remplace par votre logo 256x256")
+
+          # 3. Patcher menu.c : supprimer les anciens textes et lancer auto apres ~2s (120 frames)
+          menu_path = "neocd/src/gui/menu.c"
+          txt = open(menu_path).read()
+
+          # Remplacer l'attente infinie par un affichage de 2 secondes + bouton X
+          old_break = "if (isButtonPressed (PAD_CROSS)) break;"
+          new_break = "static int auto_timer = 0; if (++auto_timer > 120 || isButtonPressed (PAD_CROSS)) { auto_timer = 0; break; }"
+          assert old_break in txt, "Ligne PAD_CROSS introuvable dans menu.c"
+          txt = txt.replace(old_break, new_break, 1)
+
+          # Masquer les anciens textes d'origine par-dessus le logo
+          for line_to_comment in [
+              'textCpixel(0,320,146,',
+              'textCpixel(0,320,164,',
+              'textCpixel(0,320,172,',
+              'printch(i*6-dec,216+4,'
+          ]:
+              txt = txt.replace(line_to_comment, '// ' + line_to_comment)
+
+          txt = txt.replace(
+              '" - Insert a CD and/or Press X to continue - "',
+              '" - NABIL GAMES - CHARGEMENT... - "'
+          )
+
+          open(menu_path, "w").write(txt)
+          print("SUCCES: menu.c patche pour NABIL GAMES + Auto-Boot")
+          EOF
+          python3 /tmp/patch_neocd.py
+
+      - name: Compiler NeoCD-PS2 dans neocd/src
+        working-directory: neocd/src
         run: |
           make clean || true
           make
-        continue-on-error: true
 
       - name: Recuperer le fichier ELF
         uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: NeoCD-PS2-Build
-          path: neocd/**/*.elf
+          name: NeoCD-PS2-NABIL-GAMES
+          path: neocd/src/*.elf
