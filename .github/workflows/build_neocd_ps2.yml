@@ -29,13 +29,11 @@ jobs:
           import glob, os
           from PIL import Image
 
-          # 1. Trouver l'image logo dans user_repo
           imgs = [f for f in glob.glob("user_repo/*") if f.lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))]
           assert imgs, "Aucune image logo trouvee a la racine du depot !"
           img_path = imgs[0]
           print("Image trouvee :", img_path)
 
-          # 2. Convertir en 256x256 RGBA PS2 GS (alpha max 0x80, format 0xAABBGGRR)
           im = Image.open(img_path).convert("RGBA").resize((256, 256), Image.LANCZOS)
           pixels = list(im.getdata())
 
@@ -51,17 +49,14 @@ jobs:
               f.write('};\n')
           print("SUCCES: splash.h remplace par votre logo 256x256")
 
-          # 3. Patcher menu.c : supprimer les anciens textes et lancer auto apres ~2s (120 frames)
           menu_path = "neocd/src/gui/menu.c"
           txt = open(menu_path).read()
 
-          # Remplacer l'attente infinie par un affichage de 2 secondes + bouton X
           old_break = "if (isButtonPressed (PAD_CROSS)) break;"
           new_break = "static int auto_timer = 0; if (++auto_timer > 120 || isButtonPressed (PAD_CROSS)) { auto_timer = 0; break; }"
           assert old_break in txt, "Ligne PAD_CROSS introuvable dans menu.c"
           txt = txt.replace(old_break, new_break, 1)
 
-          # Masquer les anciens textes d'origine par-dessus le logo
           for line_to_comment in [
               'textCpixel(0,320,146,',
               'textCpixel(0,320,164,',
@@ -80,11 +75,29 @@ jobs:
           EOF
           python3 /tmp/patch_neocd.py
 
-      - name: Compiler NeoCD-PS2 dans neocd/src
+      - name: Adapter les variables PS2SDK modernes et compiler
         working-directory: neocd/src
         run: |
+          echo "=== CONTENU MAKEFILES ==="
+          cat Makefile
+          cat Rules.make || true
+          cat cdrom/iop/Makefile || true
+          echo "=== COMPILATION ==="
           make clean || true
-          make
+          make \
+            EE_PREFIX=mips64r5900el-ps2-elf- \
+            IOP_PREFIX=iop- \
+            EE_CC=mips64r5900el-ps2-elf-gcc \
+            EE_CXX=mips64r5900el-ps2-elf-g++ \
+            EE_AS=mips64r5900el-ps2-elf-as \
+            EE_LD=mips64r5900el-ps2-elf-ld \
+            EE_AR=mips64r5900el-ps2-elf-ar \
+            EE_STRIP=mips64r5900el-ps2-elf-strip \
+            IOP_CC=iop-gcc \
+            IOP_AS=iop-as \
+            IOP_LD=iop-ld \
+            IOP_AR=iop-ar \
+            IOP_STRIP=iop-strip
 
       - name: Recuperer le fichier ELF
         uses: actions/upload-artifact@v4
