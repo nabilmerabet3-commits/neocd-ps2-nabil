@@ -75,29 +75,25 @@ jobs:
           EOF
           python3 /tmp/patch_neocd.py
 
-      - name: Adapter les variables PS2SDK modernes et compiler
+      - name: Compiler NeoCD-PS2 avec compilateurs PS2DEV modernes
         working-directory: neocd/src
         run: |
-          echo "=== CONTENU MAKEFILES ==="
-          cat Makefile
-          cat Rules.make || true
-          cat cdrom/iop/Makefile || true
-          echo "=== COMPILATION ==="
+          export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PATH"
+          IOP_GCC=$(find "$PS2DEV" -name '*irx*gcc' -o -name 'iop-gcc' | head -1)
+          IOP_PREF=$(echo "$IOP_GCC" | sed -E 's#.*/([^/]+)gcc$#\1#')
+          echo "Compilateur IOP detecte : $IOP_GCC (prefixe: $IOP_PREF)"
+
+          # Nettoyer les anciennes definitions dans Rules.make qui ecrasent PS2SDK moderne
+          sed -i 's/iop-gcc/mipsel-ps2-irx-gcc/g; s/iop-as/mipsel-ps2-irx-as/g; s/iop-ld/mipsel-ps2-irx-ld/g; s/iop-ar/mipsel-ps2-irx-ar/g; s/iop-strip/mipsel-ps2-irx-strip/g' Rules.make Rules.release Makefile cdrom/iop/Makefile || true
+
           make clean || true
           make \
-            EE_PREFIX=mips64r5900el-ps2-elf- \
-            IOP_PREFIX=iop- \
-            EE_CC=mips64r5900el-ps2-elf-gcc \
-            EE_CXX=mips64r5900el-ps2-elf-g++ \
-            EE_AS=mips64r5900el-ps2-elf-as \
-            EE_LD=mips64r5900el-ps2-elf-ld \
-            EE_AR=mips64r5900el-ps2-elf-ar \
-            EE_STRIP=mips64r5900el-ps2-elf-strip \
-            IOP_CC=iop-gcc \
-            IOP_AS=iop-as \
-            IOP_LD=iop-ld \
-            IOP_AR=iop-ar \
-            IOP_STRIP=iop-strip
+            IOP_PREFIX="$IOP_PREF" \
+            IOP_CC="${IOP_PREF}gcc" \
+            IOP_AS="${IOP_PREF}as" \
+            IOP_LD="${IOP_PREF}ld" \
+            IOP_AR="${IOP_PREF}ar" \
+            IOP_STRIP="${IOP_PREF}strip"
 
       - name: Recuperer le fichier ELF
         uses: actions/upload-artifact@v4
